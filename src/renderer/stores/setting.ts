@@ -360,8 +360,6 @@ export const useSettingStore = defineStore("setting", () => {
     loadedSettings.clear();
     settingRequests.clear();
     settingRequestControllers.clear();
-    _companyName.value = '';
-    _companyLogo.value = '';
     networkIps.value = [];
     ips.value = [];
     proxy.value = {

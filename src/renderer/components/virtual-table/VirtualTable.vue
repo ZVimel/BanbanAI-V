@@ -862,18 +862,25 @@ const startOverlayScrollbarDrag = (
   window.addEventListener("mousemove", handleMouseMove);
   window.addEventListener("mouseup", handleMouseUp);
 };
-const DEFAULT_HEADER_TOTAL_HEIGHT = 68;
 const DEFAULT_HEADER_ROW_HEIGHT = 34;
 const MAX_HEADER_ROW_HEIGHT = 68;
 
+const resolveConfiguredHeaderRowHeight = () => {
+  return Math.max(1, Math.ceil(Number(props.headerHeight) || 40));
+};
+
 const resolveHeaderRowMinHeight = () => {
-  return headerRows.value.length <= 1 ? DEFAULT_HEADER_TOTAL_HEIGHT : DEFAULT_HEADER_ROW_HEIGHT;
+  return headerRows.value.length <= 1 ? resolveConfiguredHeaderRowHeight() : DEFAULT_HEADER_ROW_HEIGHT;
+};
+
+const resolveHeaderRowMaxHeight = () => {
+  return headerRows.value.length <= 1 ? resolveConfiguredHeaderRowHeight() : MAX_HEADER_ROW_HEIGHT;
 };
 
 const clampHeaderRowHeight = (height: number) => {
   return Math.max(
     resolveHeaderRowMinHeight(),
-    Math.min(MAX_HEADER_ROW_HEIGHT, Math.ceil(Number(height) || 0)),
+    Math.min(resolveHeaderRowMaxHeight(), Math.ceil(Number(height) || 0)),
   );
 };
 
@@ -974,7 +981,7 @@ const syncMeasuredHeaderMetrics = () => {
   }
 
   const nextHeight = Math.max(
-    DEFAULT_HEADER_TOTAL_HEIGHT,
+    resolveConfiguredHeaderRowHeight(),
     Math.ceil(
       Math.max(
         headerEl.getBoundingClientRect().height || 0,
@@ -2001,9 +2008,9 @@ defineExpose({
   justify-content: var(--virtual-table-header-cell-justify, flex-start);
   width: 100%;
   min-width: 0;
-  max-height: 60px;
+  max-height: 32px;
   overflow: hidden;
-  line-height: 20px;
+  line-height: 16px;
 }
 
 .virtual-table__column-resize-handle {
@@ -2028,11 +2035,11 @@ defineExpose({
 
 .virtual-table__header-text {
   display: -webkit-box;
-  max-height: 60px;
-  -webkit-line-clamp: 3;
+  max-height: 32px;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   white-space: normal;
-  line-height: 20px;
+  line-height: 16px;
   word-break: break-word;
   overflow-wrap: anywhere;
 }

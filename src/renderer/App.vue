@@ -7,6 +7,9 @@
 </template>
 <script setup lang="ts">
 import { elementPlusLocale } from '@renderer/utils/elementPlusLocale';
+import { useCompanyFavicon } from '@renderer/hooks/useCompanyFavicon';
+
+useCompanyFavicon();
 </script>
 <style lang='scss' scoped>
 .app {

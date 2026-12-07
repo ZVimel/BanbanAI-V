@@ -105,20 +105,6 @@ if (!props.preview) {
 }
 const brandLogo = computed(() => settingState.companyLogo || aiSidebarLogoSmall);
 const formCompanyLogo = computed(() => settingState.companyLogo || loginCompany);
-const defaultFavicon = '/favicon.ico';
-const applyFavicon = (logo: string) => {
-  if (props.preview) return;
-  let favicon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (!favicon) {
-    favicon = document.createElement('link');
-    favicon.rel = 'icon';
-    document.head.appendChild(favicon);
-  }
-  favicon.href = logo || defaultFavicon;
-};
-watch(() => settingState.companyLogo, (logo) => {
-  if (logo) applyFavicon(logo);
-}, { immediate: true });
 const handleLanguageChanged = () => {
   languageVersion.value += 1;
 };

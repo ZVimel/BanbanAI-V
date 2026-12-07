@@ -285,12 +285,17 @@ export const resolveHorizontalRenderRange = (
   while (leftIndex + centerCount < centerColumns.length) {
     const column = centerColumns[leftIndex + centerCount];
     const columnWidth = getColumnWidth(column);
-    if (columnWidth + centerRenderWidth < minCenterRenderWidth) {
+    if (centerRenderWidth < minCenterRenderWidth) {
       centerRenderWidth += columnWidth;
       centerCount += 1;
       continue;
     }
     break;
+  }
+
+  if (centerCount === 0 && leftIndex < centerColumns.length) {
+    // 单个字段被拉得比视口还宽时，也必须渲染该字段本身，否则会只剩下空白占位。
+    centerCount = 1;
   }
 
   const rightIndex = leftIndex + centerCount;
