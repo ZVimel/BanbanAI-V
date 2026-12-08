@@ -1,16 +1,14 @@
 <template>
   <div class="user-container">
     <div class="header-right-user" @mouseenter="isDropdownVisible = true" @mouseleave="isDropdownVisible = false">
-      <el-icon :size="24" color="var(--color-primary)">
-        <i-workbench-avatar></i-workbench-avatar>
-      </el-icon>
+      <span class="user-avatar" :title="passportState.showNickname">{{ avatarText }}</span>
       <div class="name" :title="passportState.showNickname">{{ passportState.showNickname }}</div>
     </div>
     <transition name="el-fade-in">
       <div v-show="isDropdownVisible" class="dropdown-menu" @mouseenter="isDropdownVisible = true"
         @mouseleave="isDropdownVisible = false">
         <div class="menu-header">
-          <el-icon :size="36" color="var(--color-primary)"><i-workbench-avatar /></el-icon>
+          <span class="user-avatar user-avatar--large">{{ avatarText }}</span>
           <div class="text">
             <div class="name">{{ passportState.showNickname }}</div>
             <div class="department">{{ showDepartment }}</div>
@@ -83,6 +81,14 @@ organizeUtil.getDepartments();
 
 const qrCodeDialogVisible = ref(false);
 
+const avatarText = computed(() => {
+  const name = String(passportState.account?.realname || passportState.showNickname || "").trim();
+  if (!name) {
+    return "?";
+  }
+  return Array.from(name)[0].toUpperCase();
+});
+
 const balanceValue = computed(() => {
   const value = Number(passportState.user.coin || 0);
   return new Intl.NumberFormat(i18next.resolvedLanguage || i18next.language || "en", {
@@ -126,6 +132,29 @@ const handleLogout = async () => {
 .user-container {
   position: relative;
   z-index: 1001;
+
+  .user-avatar {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    color: var(--color-white, #fff);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    user-select: none;
+
+    &--large {
+      width: 36px;
+      height: 36px;
+      flex-basis: 36px;
+      font-size: 16px;
+    }
+  }
 
   .header-right-user {
     // width: 32px;

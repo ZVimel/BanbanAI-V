@@ -1,15 +1,13 @@
 <template>
   <div class="user-container">
     <div class="header-right-user" @click="emit('clickAvatar')">
-      <el-icon :size="24" color="var(--color-primary)">
-        <i-workbench-avatar></i-workbench-avatar>
-      </el-icon>
+      <span class="user-avatar" :title="passportState.showNickname">{{ avatarText }}</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed } from 'vue';
 import { usePassportStore } from '@renderer/stores';
 import { OrganizeUtil } from '@renderer/views/nocode/utils';
 
@@ -20,6 +18,14 @@ const emit = defineEmits<{
 const passportState = usePassportStore();
 passportState.init()
 
+const avatarText = computed(() => {
+  const name = String(passportState.account?.realname || passportState.showNickname || '').trim();
+  if (!name) {
+    return '?';
+  }
+  return Array.from(name)[0].toUpperCase();
+});
+
 const organizeUtil = new OrganizeUtil();
 organizeUtil.getDepartments();
 
@@ -29,6 +35,22 @@ organizeUtil.getDepartments();
 .user-container {
   position: relative;
   z-index: 1001;
+
+  .user-avatar {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    color: var(--color-white, #fff);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    user-select: none;
+  }
 
   .header-right-user {
     // width: 32px;
