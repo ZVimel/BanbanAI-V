@@ -2327,7 +2327,7 @@ const getFilteredOptions = (index: number, excelFieldItem: ExcelFieldItem) => {
 };
 const isOptionDisabled = (option: Field, currentIndex: number, excelFieldItem: ExcelFieldItem) => {
   // "自动编号"字段永远禁用
-  if (option.meta.extra.widgetType === 'widget.form.serialNumber') return true;
+  if (option.meta?.extra?.widgetType === 'widget.form.serialNumber') return true;
   return false;
 };
 

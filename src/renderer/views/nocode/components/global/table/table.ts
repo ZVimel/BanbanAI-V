@@ -90,6 +90,27 @@ export class Table implements RelatedData {
   public nocodeBody: NocodeBody;
   public organizeUtil: OrganizeUtil;
   public fieldPermissions: FieldPermissionGroupItemType[];
+  private _fieldsAuthCache: {
+    accountId?: string;
+    fieldPermissions?: FieldPermissionGroupItemType[];
+    departments?: unknown;
+    users?: unknown;
+    value: "all" | Record<string, number>;
+  } | null = null;
+  private _visibleColumnsCache: {
+    source?: Column[];
+    fieldsAuth?: unknown;
+    value: Column[];
+  } | null = null;
+  private _allColumnsCache: {
+    source?: Column[];
+    columnOrders?: unknown;
+    value: Column[];
+  } | null = null;
+  private _currentTablePermissionsCache: {
+    source?: unknown;
+    value: any[];
+  } | null = null;
   public emitter: EventEmitter = new EventEmitter();
   public getMainSign?: () => string | undefined;
   public setMainSign?: (sign: string) => void;
@@ -1525,6 +1546,18 @@ export class Table implements RelatedData {
     const account = passportState.account;
     if (account?.isAdmin || !account) return "all";
     if (isEmpty(this.fieldPermissions)) return "all";
+    const cache = this._fieldsAuthCache;
+    const departments = this.organizeUtil?.departments;
+    const users = this.organizeUtil?.users;
+    if (
+      cache
+      && cache.accountId === account.id
+      && cache.fieldPermissions === this.fieldPermissions
+      && cache.departments === departments
+      && cache.users === users
+    ) {
+      return cache.value;
+    }
     const fieldsAuth: Record<string, number> = {};
     let hasMatchedPermission = false;
     let hasCustomFieldRange = false;
@@ -1540,17 +1573,34 @@ export class Table implements RelatedData {
       const range = permission.fieldRange.range;
       assignFieldsAuth(fieldsAuth, range);
     }
-    if (!hasMatchedPermission) return "all";
-    if (!hasCustomFieldRange || isEmpty(fieldsAuth)) return "all";
-    return fieldsAuth;
+    const value: "all" | Record<string, number> = (
+      !hasMatchedPermission || !hasCustomFieldRange || isEmpty(fieldsAuth)
+    ) ? "all" : fieldsAuth;
+    this._fieldsAuthCache = {
+      accountId: account.id,
+      fieldPermissions: this.fieldPermissions,
+      departments,
+      users,
+      value,
+    };
+    return value;
   }
 
   private getCurrentTablePermissions() {
     const currentTable = this.getTable(this.formTableUID);
     const permissions = this.context?.nocodeBody?.permissions?.data?.[currentTable?.uid || this.formTableUID]?.other;
-    return isEmpty(permissions)
+    const cache = this._currentTablePermissionsCache;
+    if (cache && cache.source === permissions) {
+      return cache.value;
+    }
+    const value = isEmpty(permissions)
       ? getDefaultDataPermissionOther()
       : expandLegacyNoProcessDataPermissionGroups(permissions as DataPermissionOther[]);
+    this._currentTablePermissionsCache = {
+      source: permissions,
+      value,
+    };
+    return value;
   }
 
   private getExpandedDepartmentIds(departmentIds: string[] = []) {
@@ -1752,8 +1802,13 @@ export class Table implements RelatedData {
 
   private getVisibleColumns() {
     const fieldsAuth = this.fieldsAuth;
-    const columns = this._columns.value?.filter(Boolean) ?? [];
-    return fieldsAuth === "all"
+    const source = this._columns.value;
+    const cache = this._visibleColumnsCache;
+    if (cache && cache.source === source && cache.fieldsAuth === fieldsAuth) {
+      return cache.value;
+    }
+    const columns = source?.filter(Boolean) ?? [];
+    const value = fieldsAuth === "all"
       ? columns
       : columns
         .filter(column => {
@@ -1781,6 +1836,12 @@ export class Table implements RelatedData {
           }
         })
         .filter(column => !column.subColumns || column.subColumns.length > 0);
+    this._visibleColumnsCache = {
+      source,
+      fieldsAuth,
+      value,
+    };
+    return value;
   }
 
   private getRequestedSubTableFieldUIDsByHiddenColumns(hiddenColumnIds: FieldUID[] = this.hiddenColumnIds || []) {
@@ -1834,14 +1895,25 @@ export class Table implements RelatedData {
 
   get allColumns() {
     const visibleColumns = this.getVisibleColumns();
+    const columnOrders = this._columnOrders.value;
+    const cache = this._allColumnsCache;
+    if (cache && cache.source === visibleColumns && cache.columnOrders === columnOrders) {
+      return cache.value;
+    }
 
-    return this.sortColumnsByOrder(visibleColumns, "__root__").map(column => {
+    const value = this.sortColumnsByOrder(visibleColumns, "__root__").map(column => {
       if (!column.subColumns?.length) return column;
       return {
         ...column,
         subColumns: this.sortColumnsByOrder(column.subColumns, column.uid),
       };
     });
+    this._allColumnsCache = {
+      source: visibleColumns,
+      columnOrders,
+      value,
+    };
+    return value;
   }
 
   get fixedColumnId () {
