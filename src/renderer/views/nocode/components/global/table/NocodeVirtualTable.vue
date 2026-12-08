@@ -246,7 +246,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, PropType, ref, toRaw, toRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, PropType, ref, toRaw, toRef, watch } from "vue";
 import { FormTableRowHeight, ViewActionPlacement } from "@common/types/nocode";
 import { Field, OptionTableUID, Row, TableUID } from "@common/types/project";
 import { FormCondition, RuleFunc, RuleFuncTextMapping, RuleFuncValue } from "@common/types/nocode";
@@ -508,6 +508,20 @@ const emit = defineEmits<{
 }>();
 
 const virtualTableRef = ref<InstanceType<typeof VirtualTable> | null>(null);
+
+const requestViewportMeasure = () => {
+  nextTick(() => {
+    window.requestAnimationFrame(() => {
+      virtualTableRef.value?.measureViewport?.();
+    });
+  });
+};
+
+watch(() => props.active, (active) => {
+  if (active) {
+    requestViewportMeasure();
+  }
+}, { immediate: true });
 
 const CELL_DBLCLICK_SELECTION_DELAY = 220;
 const delayedSelectionController = createNocodeDelayedSelectionController<Row>({

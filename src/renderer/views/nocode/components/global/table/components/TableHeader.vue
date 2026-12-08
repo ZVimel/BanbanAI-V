@@ -827,26 +827,36 @@ function searchValueChange() {
     ElMessage.error(i18next.t('TableHeader.searchFieldEmpty'));
     return;
   }
-  if (!searchValue.value) {
+  const keyword = String(searchValue.value ?? "").trim();
+  if (!keyword) {
     widget.searchValue = null;
   } else {
-    widget.searchValue = []
+    const nextSearchValue: any[] = [];
     for (const activeItem of activeSearchField.value) {
       const currentOption = searchFields.value.find((item) => item.uid === activeItem);
-      if (currentOption?.self?.subType === 'number') {
-        widget.searchValue.push({
+      if (!currentOption) {
+        continue;
+      }
+      const isNumberField = currentOption.self?.subType === 'number' || currentOption.self?.type === 'number';
+      if (isNumberField) {
+        const numericValue = Number(keyword);
+        if (!Number.isFinite(numericValue)) {
+          continue;
+        }
+        nextSearchValue.push({
           uid: currentOption.uid,
           func: RuleFunc.EQUAL,
-          value: Number(searchValue.value)
+          value: numericValue,
         });
       } else {
-        widget.searchValue.push({
+        nextSearchValue.push({
           uid: currentOption.uid,
           func: RuleFunc.CONTAIN,
-          value: searchValue.value
+          value: keyword,
         });
       }
     }
+    widget.searchValue = nextSearchValue.length ? nextSearchValue : null;
   }
   widget.refreshData();
 }
@@ -1623,7 +1633,7 @@ const fields = ref([])
 
 const handleExportData = async (type)=>{
   exportDialogReady.value = true;
-  fields.value = props.displayColumns.filter(c => ![SystemField.UUID, SystemField.RELATED_SUB_FORM].includes(c.name as any));
+  fields.value = widget.allColumns.filter(c => ![SystemField.UUID, SystemField.RELATED_SUB_FORM].includes(c.name as any));
   exportType.value = type;
   exportDialogVisible.value = true;
 }
@@ -1722,13 +1732,25 @@ const searchFields = computed(() => {
 })
 
 const stopWatch = watch(() => searchFields.value, (value) => {
-  if (!isEmpty(widget.searchFieldIds)) {
-    activeSearchField.value = deepClone(widget.searchFieldIds);
-  } else if (isEmpty(activeSearchField.value) && !isEmpty(value)) {
+  const validUids = new Set((value || []).map((item) => item.uid));
+  const persistedFieldIds = !isEmpty(widget.searchFieldIds)
+    ? deepClone(widget.searchFieldIds).filter((uid) => validUids.has(uid))
+    : [];
+  if (!isEmpty(persistedFieldIds)) {
+    activeSearchField.value = persistedFieldIds;
+    if (!equals(persistedFieldIds, widget.searchFieldIds)) {
+      widget.searchFieldIds = deepClone(persistedFieldIds);
+    }
+    return;
+  }
+  if (isEmpty(value)) {
+    activeSearchField.value = [];
+    return;
+  }
+  if (isEmpty(activeSearchField.value)) {
     activeSearchField.value = [value[0].uid];
-    nextTick(() => {
-      stopWatch();
-    })
+  } else {
+    activeSearchField.value = activeSearchField.value.filter((uid) => validUids.has(uid));
   }
 }, { immediate: true, deep: true });
 

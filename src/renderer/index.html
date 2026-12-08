@@ -2,7 +2,20 @@
 <html data-boot-mode="web">
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" href="/favicon.ico" />
+  <script>
+    (function () {
+      var href = "/favicon.ico";
+      try {
+        href = localStorage.getItem("COMPANY_FAVICON_CACHE") || href;
+      } catch (error) {
+        // ignore localStorage errors
+      }
+      var link = document.createElement("link");
+      link.rel = "icon";
+      link.href = href;
+      document.head.appendChild(link);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script>
     document.documentElement.setAttribute("data-boot-mode", window.runtimeInfo?.inClient ? "client" : "web");

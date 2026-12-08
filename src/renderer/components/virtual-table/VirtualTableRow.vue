@@ -22,6 +22,7 @@
         isEditingCell(descriptor) ? 'is-cell-editing' : '',
       ]"
       :style="getFlowCellStyle(descriptor)"
+      :data-column-key="descriptor.type === 'normal' ? descriptor.key : undefined"
       @click="handleCellClick(descriptor, $event)"
       @dblclick="handleCellDblClick(descriptor, $event)"
     >

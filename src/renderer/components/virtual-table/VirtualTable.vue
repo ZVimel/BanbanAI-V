@@ -31,6 +31,7 @@
               ]"
               :data-row-index="rowIndex"
               :data-row-span="cell.type === 'normal' ? cell.rowSpan : 1"
+              :data-column-key="cell.type === 'normal' ? cell.column.key : undefined"
               :style="getResolvedHeaderCellStyle(cell, rowIndex)"
             >
               <template v-if="cell.type === 'normal'">
@@ -127,6 +128,7 @@
               descriptor.type === 'normal' ? descriptor.column.className : getBlankCellClass(descriptor),
               descriptor.type === 'normal' && descriptor.column.fixed ? `is-fixed-${descriptor.column.fixed}` : '',
             ]"
+            :data-column-key="descriptor.type === 'normal' ? descriptor.key : undefined"
             :style="getFooterCellStyle(descriptor)"
             >
               <template v-if="descriptor.type === 'normal'">
@@ -510,6 +512,7 @@ const {
   visibleItems,
   scrollTop,
   viewportWidth,
+  measureViewport,
   getHeaderCellStyle,
   getBodyCellStyle,
   getLeafColumnsForHeaderCell,
@@ -527,8 +530,6 @@ const {
   getTotalRowHeight,
   previewVirtualWindow,
   setViewportCompensation,
-  setColumnWidthOverride,
-  clearColumnWidthOverride,
 } = useVirtualTable({
   columns: toRef(props, "columns"),
   rows: toRef(props, "rows"),
@@ -1722,21 +1723,78 @@ const getClampedColumnWidth = (column: VirtualTableColumn, nextWidth: number) =>
   return Math.min(maxWidth, Math.max(minWidth, Math.floor(nextWidth)));
 };
 
+type ColumnWidthPreviewTargets = {
+  root: HTMLElement;
+  cells: HTMLElement[];
+  rows: HTMLElement[];
+};
+
+const collectColumnWidthPreviewTargets = (columnKey: string): ColumnWidthPreviewTargets | null => {
+  const root = innerRef.value;
+  if (!root) {
+    return null;
+  }
+  const escapedKey = columnKey.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return {
+    root,
+    cells: Array.from(root.querySelectorAll<HTMLElement>(`[data-column-key="${escapedKey}"]`)),
+    rows: Array.from(root.querySelectorAll<HTMLElement>(".virtual-table__row")),
+  };
+};
+
+const applyColumnWidthPreview = (
+  targets: ColumnWidthPreviewTargets,
+  width: number,
+  startWidth: number,
+) => {
+  for (const element of targets.cells) {
+    element.style.width = `${width}px`;
+    element.style.minWidth = `${width}px`;
+  }
+  const nextCanvasWidth = Math.max(1, canvasWidth.value + (width - startWidth));
+  targets.root.style.width = `${nextCanvasWidth}px`;
+  for (const row of targets.rows) {
+    row.style.width = `${nextCanvasWidth}px`;
+  }
+};
+
 const startColumnResize = (cell: { column: VirtualTableColumn }, event: MouseEvent) => {
   const startX = event.clientX;
   const startWidth = Number(cell.column.width) || (event.currentTarget as HTMLElement | null)?.parentElement?.offsetWidth || 0;
+  const previewTargets = collectColumnWidthPreviewTargets(cell.column.key);
+  let pendingWidth: number | null = null;
+  let previewFrame: number | null = null;
+
+  const flushPreview = () => {
+    if (previewFrame !== null) {
+      window.cancelAnimationFrame(previewFrame);
+      previewFrame = null;
+    }
+    if (pendingWidth !== null && previewTargets) {
+      applyColumnWidthPreview(previewTargets, pendingWidth, startWidth);
+    }
+  };
 
   const handleMouseMove = (moveEvent: MouseEvent) => {
-    const nextWidth = getClampedColumnWidth(cell.column, startWidth + moveEvent.clientX - startX);
-    setColumnWidthOverride(cell.column.key, nextWidth);
+    pendingWidth = getClampedColumnWidth(cell.column, startWidth + moveEvent.clientX - startX);
+    // 拖动时只做 DOM 预览，并用 rAF 合并到每帧一次，避免 Vue 重渲染和数据量大时卡顿。
+    if (previewFrame === null) {
+      previewFrame = window.requestAnimationFrame(() => {
+        previewFrame = null;
+        if (pendingWidth !== null && previewTargets) {
+          applyColumnWidthPreview(previewTargets, pendingWidth, startWidth);
+        }
+      });
+    }
   };
 
   const handleMouseUp = (upEvent: MouseEvent) => {
-    const nextWidth = getClampedColumnWidth(cell.column, startWidth + upEvent.clientX - startX);
-    clearColumnWidthOverride(cell.column.key);
+    const finalWidth = getClampedColumnWidth(cell.column, startWidth + upEvent.clientX - startX);
+    pendingWidth = finalWidth;
+    flushPreview();
     emit("column-width-change", {
       column: cell.column,
-      width: nextWidth,
+      width: finalWidth,
     });
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
@@ -1747,6 +1805,10 @@ const startColumnResize = (cell: { column: VirtualTableColumn }, event: MouseEve
 
   stopColumnResize?.();
   stopColumnResize = () => {
+    if (previewFrame !== null) {
+      window.cancelAnimationFrame(previewFrame);
+      previewFrame = null;
+    }
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
     document.body.style.cursor = "";
@@ -1836,6 +1898,7 @@ const getVirtualState = () => {
 defineExpose({
   getScroller: () => scrollContainerRef.value,
   getVirtualState,
+  measureViewport: () => measureViewport(),
   scrollTo,
   scrollToRowIndex,
 });

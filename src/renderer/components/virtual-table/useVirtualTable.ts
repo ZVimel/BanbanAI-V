@@ -103,10 +103,17 @@ export const useVirtualTable = <T>(options: UseVirtualTableOptions<T>) => {
     totalWidth: totalWidth.value,
     viewportWidth: viewportWidth.value,
   }));
-  const trailingFillerWidth = computed(() => resolveVirtualTableTrailingFillerWidth({
-    canvasWidth: canvasWidth.value,
-    totalWidth: totalWidth.value,
-  }));
+  const trailingFillerWidth = computed(() => {
+    // Keep the action/fixed-right column adjacent to the last visible field
+    // when there is no horizontal overflow, so no large filler gap appears.
+    if (columnPartitions.value.flat.right.length > 0) {
+      return 0;
+    }
+    return resolveVirtualTableTrailingFillerWidth({
+      canvasWidth: canvasWidth.value,
+      totalWidth: totalWidth.value,
+    });
+  });
   const enableHorizontalVirtual = computed(() => {
     return viewportWidth.value > 0
       && totalWidth.value > viewportWidth.value
@@ -212,7 +219,7 @@ export const useVirtualTable = <T>(options: UseVirtualTableOptions<T>) => {
   };
 
   const resolveStickyStyle = (columns: VirtualTableColumn[], baseZIndex: number) => {
-    if (!columns.length) {
+    if (!columns.length || totalWidth.value <= viewportWidth.value) {
       return {} as CSSProperties;
     }
 
@@ -551,10 +558,18 @@ export const useVirtualTable = <T>(options: UseVirtualTableOptions<T>) => {
     return items;
   });
 
+  let lastViewportCheckAt = 0;
   const handleScroll = (event: Event) => {
     const target = event.target as HTMLElement | null;
     if (!target) {
       return;
+    }
+    const now = Date.now();
+    if (now - lastViewportCheckAt > 500) {
+      lastViewportCheckAt = now;
+      if (Math.abs(target.clientWidth - viewportWidth.value) > 1) {
+        updateViewportMetrics(target);
+      }
     }
     const nextVirtualWindow = target.scrollTop === scrollTop.value
       ? virtualWindow.value
@@ -696,6 +711,7 @@ export const useVirtualTable = <T>(options: UseVirtualTableOptions<T>) => {
     scrollLeft,
     viewportHeight,
     viewportWidth,
+    measureViewport: updateViewportMetrics,
     rowViewportHeight,
     effectiveRowViewportHeight,
     getHeaderCellStyle,

@@ -1972,7 +1972,6 @@ const handleVirtualColumnWidthChange = ({ column, width }: { column: Column; wid
     ...(displayState.tableWidthData.value || {}),
     [column.uid]: width,
   });
-  widget.refreshData();
 };
 
 const showFormRowDialog = (
