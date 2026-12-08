@@ -14,6 +14,8 @@
     :row-class-name="getRowClassName"
     :show-footer="showAggregateFooter"
     :enable-column-resize="true"
+    :header-height="30"
+    :enable-horizontal-virtual="false"
     :get-cell-span="getCellSpan"
     :get-row-span-boundary="getRowSpanBoundary"
     :editable="props.active"

@@ -188,21 +188,21 @@ const handleRootClick = (event: MouseEvent) => {
     display: flex;
     align-items: center;
     min-width: 0;
-    max-height: 32px;
+    max-height: 20px;
     overflow: hidden;
-    line-height: 16px;
+    line-height: 20px;
   }
 
   &__title {
     display: -webkit-box;
     min-width: 0;
-    max-height: 32px;
+    max-height: 20px;
     overflow: hidden;
     text-overflow: ellipsis;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
     -webkit-box-orient: vertical;
     white-space: normal;
-    line-height: 16px;
+    line-height: 20px;
     word-break: break-word;
     overflow-wrap: anywhere;
     pointer-events: none;

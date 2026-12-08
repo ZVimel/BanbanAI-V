@@ -5,7 +5,7 @@ import { MikroORM, RequestContext, UseRequestContext } from "@mikro-orm/core";
 import { NOCODES_DIR, UPLOADS_DIR } from '@main/constants';
 import { getNocodeBody, getNocodeRuntimeState, getRuntimeCounter, parseExcelData, saveNocodeBody, saveNocodeRuntimeState, setRuntimeCounter } from '@main/utils';
 import { ConnectionUID, DataChangeType, Field, FieldUID, FlowOpinionFile, ProcessNodeType, Row, Table, TableUID, WhereCondition } from '@common/types/project';
-import { isSystemAdminAccount, type Account } from '@common/types/account';
+import { isSystemAdminAccount, type Account, type NocodeUser } from '@common/types/account';
 import { isEmpty, deepClone } from '@common/utils/object';
 import { FormDataStage, getFlows, getUUIDSystemField, hasConfiguredValue, isBuiltinField, replaceIllegalChars, SystemField } from '@common/utils';
 import { getNocodeDataSourceTableByUID } from '@common/utils/connection';
@@ -22,7 +22,7 @@ import type { DataChangeFlowQueueState } from '../formData/types';
 import { RequestStorage } from '@main/middleware';
 import { ExcelFileData, ExcelFormColMap, ExcelLocation, ExcelSubformColMaps, SheetData } from '@common/types/excel';
 import { validateSerialNumber } from './utils';
-import { parseRelatedDataIds, processCellData } from '@common/utils/validate';
+import { parseRelatedDataIds, processCellData, customDayjs } from '@common/utils/validate';
 import { createWriteStream, existsSync } from 'fs';
 import { zip } from '@main/utils/zip'
 import os from "os";
@@ -1601,6 +1601,64 @@ export class NocodeService implements OnApplicationBootstrap {
     return { addIdentifiers, rowsToUpdate };
   }
 
+  private isImportSystemOverrideField(field?: Field | null) {
+    return Boolean(field?.meta?.name) && [
+      SystemField.CREATE_TIME,
+      SystemField.UPDATE_TIME,
+      SystemField.CREATE_OWNER,
+      SystemField.UPDATE_OWNER,
+      SystemField.DATA_OWNER,
+    ].includes(field.meta.name as SystemField);
+  }
+
+  private normalizeImportSystemFieldValue(
+    field: Field,
+    data: any,
+    userList: NocodeUser[] = [],
+  ): { valid: boolean; data?: any; reason?: string } {
+    const fieldName = field?.meta?.name;
+    const fieldLabel = field?.alias || fieldName || "-";
+    const isEmptyValue = data === undefined || data === null || String(data).trim() === "";
+
+    if ([SystemField.CREATE_TIME, SystemField.UPDATE_TIME].includes(fieldName as SystemField)) {
+      if (isEmptyValue) {
+        return { valid: true, data: null };
+      }
+      const instance = customDayjs(data);
+      if (!instance?.isValid()) {
+        return {
+          valid: false,
+          reason: global.i18next.t("ImportExcelDialog.invalidSystemDate", { field: fieldLabel }),
+        };
+      }
+      return { valid: true, data: instance.format("YYYY-MM-DD HH:mm:ss") };
+    }
+
+    if ([SystemField.CREATE_OWNER, SystemField.UPDATE_OWNER, SystemField.DATA_OWNER].includes(fieldName as SystemField)) {
+      if (isEmptyValue) {
+        return { valid: true, data: null };
+      }
+      const rawValue = String(data).trim();
+      const user = userList.find((item) => (
+        String(item.id) === rawValue
+        || item.realname === rawValue
+        || (item as NocodeUser & { user?: string }).user === rawValue
+      ));
+      if (!user) {
+        return {
+          valid: false,
+          reason: global.i18next.t("ImportExcelDialog.invalidSystemUser", {
+            field: fieldLabel,
+            value: rawValue,
+          }),
+        };
+      }
+      return { valid: true, data: user.id };
+    }
+
+    return { valid: true, data };
+  }
+
   async importExcelData(nocodeId: string, tableUID: TableUID, runtime: FormTableRuntime, extraData: any, mapping: ExcelFormColMap, subformMappings: ExcelSubformColMaps, titleRowIndex: number) {
     const importTaskId = extraData?.importTaskId;
     let postMutationInBackground = false;
@@ -1618,6 +1676,22 @@ export class NocodeService implements OnApplicationBootstrap {
       const nocodeBody = await getNocodeBody(this.nocodesDir, nocodeId);
       const formData: NocodeFormData = nocodeBody.formData;
       const table: Table = formData.tables.find(table => table.uid === tableUID);
+      const mappedSystemFields = new Map<FieldUID, Field>();
+      for (const fieldUID of Object.values(mapping || {})) {
+        const field = table?.fields?.find(item => item.uid === fieldUID);
+        if (this.isImportSystemOverrideField(field)) {
+          mappedSystemFields.set(field.uid, field);
+        }
+      }
+      if (mappedSystemFields.size > 0) {
+        const importAccount = await this.formDataService.getAccount();
+        if (!isSystemAdminAccount(importAccount)) {
+          throw new Error(global.i18next.t("ImportExcelDialog.systemFieldAdminOnly"));
+        }
+      }
+      const hasMappedUpdateSystemFields = Array.from(mappedSystemFields.values()).some((field) => (
+        [SystemField.UPDATE_TIME, SystemField.UPDATE_OWNER, SystemField.DATA_OWNER].includes(field.meta?.name as SystemField)
+      ));
       
       const sheetData: SheetData = await this.getSheetData(extraData);
     // 标题行有纵向的单元格合并时，会占用多行，例如存在子表单列；标题行中只有子表单列的情况，需要主动加上子表单标题行的行高；
@@ -1749,6 +1823,19 @@ export class NocodeService implements OnApplicationBootstrap {
           const field: Field = table.fields.find(field => field.uid === uid);
           const cellLocation: ExcelLocation = { c: colIndex, r: rowIndex };
           fieldMetaMap.set(uid, { field, cellLocation, rawData: row[colIndex] });
+          if (mappedSystemFields.has(uid)) {
+            const normalized = this.normalizeImportSystemFieldValue(field, row[colIndex], userList);
+            if (!normalized.valid) {
+              collectImportError(normalized.reason || global.i18next.t('ImportExcelDialog.invalidFieldData', { field: field?.alias || field?.meta?.name || '-' }));
+              markRowProcessed();
+              continue rowLoop;
+            }
+            if (normalized.data !== null && normalized.data !== undefined) {
+              newRow[uid] = normalized.data;
+              fieldDataMap.set(field.uid, normalized.data);
+            }
+            continue;
+          }
           const processRes = await processCellData(
             row[colIndex],
             cellLocation,
@@ -1779,6 +1866,9 @@ export class NocodeService implements OnApplicationBootstrap {
         }
 
         for (const [uid, { field, cellLocation, rawData }] of fieldMetaMap.entries()) {
+          if (mappedSystemFields.has(uid as FieldUID)) {
+            continue;
+          }
           const processRes = await processCellData(
             rawData,
             cellLocation,
@@ -1933,6 +2023,8 @@ export class NocodeService implements OnApplicationBootstrap {
               triggerTodo: runtime !== FormTableRuntime.FORM_EDITOR,
               importTaskId,
               deferPostMutation: Boolean(importIntent),
+            }, {
+              preserveOwners: mappedSystemFields.size > 0,
             });
           } catch (error) {
             if (importIntent?.taskId) await this.viewActionTriggerTaskService.failImportPostMutationIntent(importIntent.taskId, error);
@@ -1980,6 +2072,14 @@ export class NocodeService implements OnApplicationBootstrap {
           uuidField.uid,
           rowGroup,
         );
+        if (mappedSystemFields.size > 0) {
+          const createTimeField = table.fields.find(field => field.meta?.name === SystemField.CREATE_TIME);
+          const createOwnerField = table.fields.find(field => field.meta?.name === SystemField.CREATE_OWNER);
+          for (const row of rowsToUpdate) {
+            if (createTimeField?.uid) delete row[createTimeField.uid];
+            if (createOwnerField?.uid) delete row[createOwnerField.uid];
+          }
+        }
         // 覆盖导入的已有数据一次性更新，避免每行触发完整更新链路导致数据表逐条刷新。
           if (rowsToUpdate.length > 0) {
           const shouldTriggerEditImportFlow = runtime !== FormTableRuntime.FORM_EDITOR
@@ -2012,6 +2112,9 @@ export class NocodeService implements OnApplicationBootstrap {
                 tableUID,
                 rowsToUpdate,
                 [[formData.uid, tableUID, uuidField.uid]],
+                null,
+                "main",
+                hasMappedUpdateSystemFields ? { restoreFromSnapshot: true } : {},
               );
             } catch (error) {
               if (editIntent?.taskId) await this.viewActionTriggerTaskService.failImportPostMutationIntent(editIntent.taskId, error);
@@ -2053,6 +2156,8 @@ export class NocodeService implements OnApplicationBootstrap {
                 triggerTodo: runtime !== FormTableRuntime.FORM_EDITOR,
                 importTaskId,
                 deferPostMutation: Boolean(addIntent),
+              }, {
+                preserveOwners: mappedSystemFields.size > 0,
               });
             } catch (error) {
               if (addIntent?.taskId) await this.viewActionTriggerTaskService.failImportPostMutationIntent(addIntent.taskId, error);

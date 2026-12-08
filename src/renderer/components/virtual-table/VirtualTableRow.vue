@@ -179,6 +179,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  measurementPaused: {
+    type: Boolean,
+    default: false,
+  },
   editTrigger: {
     type: String as PropType<VirtualTableEditTrigger>,
     default: "manual",
@@ -610,6 +614,9 @@ const handleCellDblClick = (descriptor: VirtualVisibleColumnDescriptor, event: M
 const emitMeasuredRowHeight = (
   entry?: Parameters<typeof resolveMeasuredVirtualRowHeight>[0]["entry"],
 ) => {
+  if (props.measurementPaused) {
+    return;
+  }
   const nextHeight = resolveMeasuredVirtualRowHeight({
     entry,
     element: rowRef.value,

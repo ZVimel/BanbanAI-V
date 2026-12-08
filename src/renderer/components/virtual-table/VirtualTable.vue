@@ -4,6 +4,7 @@
     :class="{
       'is-content-height': props.bodyHeightMode === 'content',
       'is-overlay-scrollbar-dragging': overlayScrollbarDraggingAxis,
+      'is-column-resizing': isColumnResizing,
     }"
     :style="containerStyle"
   >
@@ -88,6 +89,7 @@
             :row-class-name="rowClassName"
             :hovered="isRowHovered(item.index)"
             :editable="editable"
+            :measurement-paused="isColumnResizing"
             :edit-trigger="editTrigger"
             :editing-session="editingSession"
             :editor-registry="editorRegistry"
@@ -392,6 +394,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  enableHorizontalVirtual: {
+    type: Boolean,
+    default: true,
+  },
   editable: {
     type: Boolean,
     default: false,
@@ -464,6 +470,7 @@ const activeEditorContext = ref<VirtualTableActiveEditorContext | null>(null);
 const activePopupAnchor = ref<VirtualTableEditAnchor | null>(null);
 const activeEditorAnchorEl = ref<HTMLElement | null>(null);
 const hoveredRowBoundary = ref<VirtualTableRowSpanBoundary | null>(null);
+const isColumnResizing = ref(false);
 const headerRowHeights = ref<number[]>([]);
 const measuredHeaderHeight = ref(0);
 const overlayScrollbarDraggingAxis = ref<VirtualTableOverlayScrollbarAxis | null>(null);
@@ -533,6 +540,7 @@ const {
 } = useVirtualTable({
   columns: toRef(props, "columns"),
   rows: toRef(props, "rows"),
+  enableHorizontalVirtual: toRef(props, "enableHorizontalVirtual"),
   rowKey: toRef(props, "rowKey"),
   estimatedRowHeight: toRef(props, "estimatedRowHeight"),
   overscan: toRef(props, "overscan"),
@@ -1072,15 +1080,24 @@ const headerLayoutResetSignature = computed(() => {
 });
 
 const { stop: stopHeaderResizeObserver } = useResizeObserver(headerRef, () => {
+  if (isColumnResizing.value) {
+    return;
+  }
   syncMeasuredHeaderMetrics();
 });
 
 const { stop: stopScrollContainerResizeObserver } = useResizeObserver(scrollContainerRef, () => {
+  if (isColumnResizing.value) {
+    return;
+  }
   syncOverlayScrollbarState();
   scheduleOverlayScrollbarSync();
 });
 
 const { stop: stopInnerResizeObserver } = useResizeObserver(innerRef, () => {
+  if (isColumnResizing.value) {
+    return;
+  }
   syncOverlayScrollbarState();
   scheduleOverlayScrollbarSync();
 });
@@ -1762,6 +1779,7 @@ const startColumnResize = (cell: { column: VirtualTableColumn }, event: MouseEve
   const startX = event.clientX;
   const startWidth = Number(cell.column.width) || (event.currentTarget as HTMLElement | null)?.parentElement?.offsetWidth || 0;
   const previewTargets = collectColumnWidthPreviewTargets(cell.column.key);
+  isColumnResizing.value = true;
   let pendingWidth: number | null = null;
   let previewFrame: number | null = null;
 
@@ -1796,6 +1814,12 @@ const startColumnResize = (cell: { column: VirtualTableColumn }, event: MouseEve
       column: cell.column,
       width: finalWidth,
     });
+    isColumnResizing.value = false;
+    void nextTick().then(() => {
+      syncMeasuredHeaderMetrics();
+      syncOverlayScrollbarState();
+      scheduleOverlayScrollbarSync();
+    });
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
     document.body.style.cursor = "";
@@ -1809,6 +1833,7 @@ const startColumnResize = (cell: { column: VirtualTableColumn }, event: MouseEve
       window.cancelAnimationFrame(previewFrame);
       previewFrame = null;
     }
+    isColumnResizing.value = false;
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
     document.body.style.cursor = "";
@@ -1916,6 +1941,15 @@ defineExpose({
 
 .virtual-table.is-content-height {
   height: auto;
+}
+
+.virtual-table.is-column-resizing {
+  .virtual-table__header-cell.is-fixed-right,
+  .virtual-table__cell.is-fixed-right,
+  .virtual-table__footer-cell.is-fixed-right {
+    position: relative !important;
+    right: auto !important;
+  }
 }
 
 .virtual-table__scroller {
@@ -2071,9 +2105,9 @@ defineExpose({
   justify-content: var(--virtual-table-header-cell-justify, flex-start);
   width: 100%;
   min-width: 0;
-  max-height: 32px;
+  max-height: 20px;
   overflow: hidden;
-  line-height: 16px;
+  line-height: 20px;
 }
 
 .virtual-table__column-resize-handle {
@@ -2098,11 +2132,11 @@ defineExpose({
 
 .virtual-table__header-text {
   display: -webkit-box;
-  max-height: 32px;
-  -webkit-line-clamp: 2;
+  max-height: 20px;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   white-space: normal;
-  line-height: 16px;
+  line-height: 20px;
   word-break: break-word;
   overflow-wrap: anywhere;
 }

@@ -44,6 +44,7 @@ type RowKeyGetter<T> = string | ((row: T, index: number) => string | number);
 type UseVirtualTableOptions<T> = {
   columns: MaybeRefOrGetter<VirtualTableColumn[]>;
   rows: MaybeRefOrGetter<T[]>;
+  enableHorizontalVirtual?: MaybeRefOrGetter<boolean>;
   rowKey: MaybeRefOrGetter<RowKeyGetter<T>>;
   estimatedRowHeight: MaybeRefOrGetter<number>;
   overscan: MaybeRefOrGetter<number>;
@@ -115,6 +116,9 @@ export const useVirtualTable = <T>(options: UseVirtualTableOptions<T>) => {
     });
   });
   const enableHorizontalVirtual = computed(() => {
+    if (!toValue(options.enableHorizontalVirtual ?? true)) {
+      return false;
+    }
     return viewportWidth.value > 0
       && totalWidth.value > viewportWidth.value
       && columnPartitions.value.flat.center.length > 0;

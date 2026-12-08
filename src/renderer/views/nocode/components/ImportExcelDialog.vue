@@ -86,7 +86,6 @@
                 <p>· {{ $t("ImportExcelDialog.notSupportFormula") }}</p>
                 <p>· {{ $t("ImportExcelDialog.maxDatarow") }}</p>
                 <p>· {{ $t("ImportExcelDialog.notMatchCannotImport") }}</p>
-                <p>· {{ $t("ImportExcelDialog.moreDetailOperation") }}<a style="color: #1F77FC;" href="https://www.banban.work/docs/v1/ygxgkwimrnyt3ehs" target="_blank">{{ $t("ImportExcelDialog.viewGuide") }}</a></p>
               </div>
               <el-upload
                 class="drag-upload"
@@ -522,7 +521,6 @@
         </div>
         <div class="popup-footer">
           <div class="left-container">
-            <a class="tutorial-link" href="https://www.banban.work/docs/v1/ygxgkwimrnyt3ehs" target="_blank"><el-icon><Opportunity /></el-icon>{{$t('ImportExcelDialog.viewGuide')}}</a>
             <el-checkbox v-model="fillDefaultValue" v-if="isImportMode && currentStep === 3">
               {{ $t('ImportExcelDialog.fillDefault') }}
               <el-tooltip placement="top" effect="light">
@@ -561,7 +559,7 @@ import { ref, inject, watch, computed, Ref, nextTick } from 'vue';
 import { ElMessage, UploadRequestOptions } from 'element-plus';
 import { NOCODE, NOCODE_ID, NOCODE_SIGN_IS_LATEST } from '@renderer/types';
 import axios from "axios";
-import { UploadFilled, Opportunity } from '@element-plus/icons-vue'
+import { UploadFilled } from '@element-plus/icons-vue'
 import { unique } from '@common/utils/unique';
 import { CellMerge, ExcelFileData, SheetData, ExcelLocation, ExcelFieldItem, FieldMatchResult, ExcelSubformColMaps, ExcelFormColMap } from '@common/types/excel';
 import { FormTableRuntime, Nocode, NocodeFormData } from '@common/types/nocode';
@@ -947,6 +945,10 @@ const identifierField = ref()
 const identifierFieldOptions = computed(() => { 
   return excelFieldsForTemplate.value
     .filter(field => (field.formField !== '不导入') && !field.subformExcelFields && !field.parentExcelField)
+    .filter(field => {
+      const targetField = props.formFields?.find(item => item.uid === field.formField);
+      return !targetField || !isBuiltinField(targetField);
+    })
     .map(field => ({
       value: field.excelField,
       label: field.excelFieldTitle,
@@ -3632,15 +3634,8 @@ input {
       display: flex;
       align-items: center;
 
-      .tutorial-link {
-        color: #1F77FC;
-        margin-right: 16px;
-      }
-
       .el-checkbox {
         height: 14px;
-        border-left: 1px solid #D9D9D9;
-        padding-left: 16px;
 
         .fill-default-value-tip {
           display: inline-flex;

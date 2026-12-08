@@ -1611,7 +1611,18 @@ const importExcel = () => {
   importDialogReady.value = true;
   excelDialogVisible.value = true;
   const filteredtableFields: Field[] = table.value.fields.filter(field => isBusinessField(field));
-  formFields.value = [...filteredtableFields];
+  const canImportSystemFields = Boolean(passportState.account?.isAdmin || passportState.isMainAccount);
+  const importableSystemFieldNames = [
+    SystemField.CREATE_TIME,
+    SystemField.UPDATE_TIME,
+    SystemField.CREATE_OWNER,
+    SystemField.UPDATE_OWNER,
+    SystemField.DATA_OWNER,
+  ];
+  const systemFields: Field[] = canImportSystemFields
+    ? table.value.fields.filter(field => importableSystemFieldNames.includes(field.meta?.name as SystemField))
+    : [];
+  formFields.value = [...filteredtableFields, ...systemFields];
 }
 
 const handleCloseDialog = () => {
@@ -1633,7 +1644,11 @@ const fields = ref([])
 
 const handleExportData = async (type)=>{
   exportDialogReady.value = true;
-  fields.value = widget.allColumns.filter(c => ![SystemField.UUID, SystemField.RELATED_SUB_FORM].includes(c.name as any));
+  fields.value = widget.allColumns.filter((column) => ![
+    SystemField.UUID,
+    SystemField.RELATED_SUB_FORM,
+    SystemField.DATA_TITLE,
+  ].includes(column.name as any));
   exportType.value = type;
   exportDialogVisible.value = true;
 }
