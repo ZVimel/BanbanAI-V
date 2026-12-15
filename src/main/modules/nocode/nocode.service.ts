@@ -1603,6 +1603,7 @@ export class NocodeService implements OnApplicationBootstrap {
 
   private isImportSystemOverrideField(field?: Field | null) {
     return Boolean(field?.meta?.name) && [
+      SystemField.UUID,
       SystemField.CREATE_TIME,
       SystemField.UPDATE_TIME,
       SystemField.CREATE_OWNER,
@@ -1619,6 +1620,12 @@ export class NocodeService implements OnApplicationBootstrap {
     const fieldName = field?.meta?.name;
     const fieldLabel = field?.alias || fieldName || "-";
     const isEmptyValue = data === undefined || data === null || String(data).trim() === "";
+
+    if (fieldName === SystemField.UUID) {
+      return isEmptyValue
+        ? { valid: true, data: null }
+        : { valid: true, data: String(data).trim() };
+    }
 
     if ([SystemField.CREATE_TIME, SystemField.UPDATE_TIME].includes(fieldName as SystemField)) {
       if (isEmptyValue) {

@@ -565,7 +565,7 @@ import { CellMerge, ExcelFileData, SheetData, ExcelLocation, ExcelFieldItem, Fie
 import { FormTableRuntime, Nocode, NocodeFormData } from '@common/types/nocode';
 import { Field, FieldUID, Table, TableColumn } from '@common/types/project';
 import { useFormData } from '../views/editor/form/hooks';
-import { isBuiltinField, replaceIllegalChars } from '@common/utils';
+import { isBuiltinField, replaceIllegalChars, SystemField } from '@common/utils';
 import { getColumnLetter } from '@common/utils/print/shared';
 import { applyImportFieldValueToRowDataMap as applyImportFieldValueToRowDataMapUtil, buildImportRowDataMap as buildImportRowDataMapUtil, dataRegex, customDayjs, processCellData, shouldTreatFieldAsRequired } from '@common/utils/validate';
 import {
@@ -947,7 +947,8 @@ const identifierFieldOptions = computed(() => {
     .filter(field => (field.formField !== '不导入') && !field.subformExcelFields && !field.parentExcelField)
     .filter(field => {
       const targetField = props.formFields?.find(item => item.uid === field.formField);
-      return !targetField || !isBuiltinField(targetField);
+      if (!targetField) return true;
+      return !isBuiltinField(targetField) || targetField.meta?.name === SystemField.UUID;
     })
     .map(field => ({
       value: field.excelField,
@@ -1961,8 +1962,9 @@ const createTemplateByFieldArr = async (formFields: Field[]) => {
   let hasSubForm = formFields.some(field => field.meta.subType === 'subForm');
 
   formFields.forEach((field) => {
-    if (isBuiltinField(field)) return;
     let key = field.meta?.extra?.widgetType || field.meta.subType;
+    if (key === 'date') key = 'widget.form.datePicker';
+    if (key === 'account') key = 'widget.form.memberSelect';
     if (key === 'widget.form.subform') {
       if (!Array.isArray(field?.meta?.extra?.subColumns) || field.meta.extra.subColumns.length === 0) {
         return
@@ -2326,8 +2328,6 @@ const getFilteredOptions = (index: number, excelFieldItem: ExcelFieldItem) => {
   });
 };
 const isOptionDisabled = (option: Field, currentIndex: number, excelFieldItem: ExcelFieldItem) => {
-  // "自动编号"字段永远禁用
-  if (option.meta?.extra?.widgetType === 'widget.form.serialNumber') return true;
   return false;
 };
 

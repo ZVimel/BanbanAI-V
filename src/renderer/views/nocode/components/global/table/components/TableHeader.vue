@@ -1613,6 +1613,7 @@ const importExcel = () => {
   const filteredtableFields: Field[] = table.value.fields.filter(field => isBusinessField(field));
   const canImportSystemFields = Boolean(passportState.account?.isAdmin || passportState.isMainAccount);
   const importableSystemFieldNames = [
+    SystemField.UUID,
     SystemField.CREATE_TIME,
     SystemField.UPDATE_TIME,
     SystemField.CREATE_OWNER,
