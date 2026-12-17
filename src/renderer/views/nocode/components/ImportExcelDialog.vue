@@ -2131,6 +2131,31 @@ function createFieldForCreateModeValidation(excelField: ExcelFieldItem) {
   });
 }
 
+const IMPORT_SYSTEM_MATCH_FIELDS = [
+  SystemField.UUID,
+  SystemField.CREATE_TIME,
+  SystemField.UPDATE_TIME,
+  SystemField.CREATE_OWNER,
+  SystemField.UPDATE_OWNER,
+  SystemField.DATA_OWNER,
+];
+
+const isValidImportSystemFieldValue = (field: Field, data: any) => {
+  const fieldName = field?.meta?.name;
+  if ([SystemField.CREATE_TIME, SystemField.UPDATE_TIME].includes(fieldName as SystemField)) {
+    return Boolean(customDayjs(data)?.isValid());
+  }
+  if ([SystemField.CREATE_OWNER, SystemField.UPDATE_OWNER, SystemField.DATA_OWNER].includes(fieldName as SystemField)) {
+    const rawValue = String(data ?? '').trim();
+    return (userList.value || []).some((item: any) => (
+      String(item.id) === rawValue
+      || item.realname === rawValue
+      || item.user === rawValue
+    ));
+  }
+  return true;
+};
+
 const fieldMatchDetect = async (fieldId: FieldUID, excelField: ExcelFieldItem): Promise<FieldMatchResult> => {
   if (excelField.formField === SKIP_IMPORT_FIELD_TYPE) return 'not-import';
 
@@ -2153,6 +2178,23 @@ const fieldMatchDetect = async (fieldId: FieldUID, excelField: ExcelFieldItem): 
       currentMapping = subformMappings.value[excelField.parentExcelField] || {};
       siblingFields = subTableFields;
       subFormWidgetUid = parentField?.meta?.uid || parentField?.uid;
+    }
+    if (field && IMPORT_SYSTEM_MATCH_FIELDS.includes(field.meta?.name as SystemField)) {
+      let totalCount = 0;
+      let validCount = 0;
+      for (let rowIndex = titleRowIndex.value + titleRowHeight; rowIndex < sheetData.rows.length; rowIndex++) {
+        const data = sheetData.rows[rowIndex][colIndex];
+        if (data === undefined || data === null || String(data).trim() === '') {
+          continue;
+        }
+        totalCount += 1;
+        if (isValidImportSystemFieldValue(field, data)) {
+          validCount += 1;
+        }
+      }
+      if (totalCount === 0) return 'not-import';
+      if (validCount === 0) return 'all-fail';
+      return validCount === totalCount ? 'all-success' : 'some-success';
     }
     for (let rowIndex = titleRowIndex.value + titleRowHeight; rowIndex < sheetData.rows.length; rowIndex++) {
       const data = sheetData.rows[rowIndex][colIndex];
@@ -2716,14 +2758,16 @@ function identifySpecialFieldType(colTitle: any[], colIndex: number, titleRowInd
 
 function validSpecialFieldType(colTitle: any[], colIndex: number, titleRowIndex: number, field: Field) {
   if (!field) return
+  if (isBuiltinField(field)) return true;
   const specialTypeValidator = getSpecialTypeValidator(colTitle, colIndex, titleRowIndex);
-  const target = specialTypeValidator.find(v => v.type === field.meta.extra.widgetType);
+  const widgetType = field.meta?.extra?.widgetType;
+  const target = specialTypeValidator.find(v => v.type === widgetType);
   if (target) return target?.validator();
 
   let type = excelColumnType.value[colIndex];
   if (!type) return true;
   const correctTypeArr = getCompatibleFieldTypes(type);
-  return correctTypeArr?.includes(field.meta.extra.widgetType);
+  return correctTypeArr?.includes(widgetType);
 }
 
 function matchFormField(typeArr: string[], title: string, formFields: Field[], selectedFields: Field[]): Field {

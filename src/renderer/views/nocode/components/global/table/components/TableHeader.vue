@@ -822,6 +822,18 @@ const exportType = ref<ExportType>(ExportType.AllData);
 
 const searchValue = ref('');
 
+const getEffectiveSearchFieldUids = () => {
+  const keyword = String(searchValue.value ?? "").trim();
+  return activeSearchField.value.filter((uid) => {
+    const currentOption = searchFields.value.find((item) => item.uid === uid);
+    if (!currentOption) {
+      return false;
+    }
+    const isNumberField = currentOption.self?.subType === 'number' || currentOption.self?.type === 'number';
+    return !isNumberField || Number.isFinite(Number(keyword));
+  });
+};
+
 function searchValueChange() {
   if (activeSearchField.value.length === 0) {
     ElMessage.error(i18next.t('TableHeader.searchFieldEmpty'));
@@ -1813,7 +1825,7 @@ const handleChangeSearchField = (uid) => {
 const onClickSearchOutside = () => {
   searchFieldsPopoverVisible.value = false;
   const currentSearchUIDs = widget.searchValue?.map(item => item.uid);
-  if (searchValue.value && !isEmpty(activeSearchField.value) && !equals(currentSearchUIDs, activeSearchField.value)) {
+  if (searchValue.value && !isEmpty(activeSearchField.value) && !equals(currentSearchUIDs, getEffectiveSearchFieldUids())) {
     searchValueChange();
   }
 }
