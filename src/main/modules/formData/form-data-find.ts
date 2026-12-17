@@ -519,6 +519,7 @@ export async function executeFormDataFind(
     ...selectedMainFields,
     ...Array.from(selectedSubForms.keys()),
     ...Array.from(mainFilterFields),
+    ...Object.keys(orderBy) as FieldUID[],
     uuidField.uid,
   ]);
   const expandedMainReadFields = context.expandReadFieldDependencies?.(context.rootTable, mainReadFields) || mainReadFields;

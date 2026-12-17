@@ -6,7 +6,7 @@ import { convertWhere, FindOptions, parseTables, rewriteDataOwnerCompatibility, 
 import { isEmpty } from "@common/utils/object";
 import { DbManager } from "./db.manager";
 import { FormDataStage, getFlowById, getFlows, mappingSystemFieldAlias, replaceByParams, SystemField } from "@common/utils";
-import { Field, FieldMeta, FormDataStageWhereCondition, ProcessNodeStatus, Table } from "@common/types/project";
+import { Field, FieldMeta, FormDataStageWhereCondition, ProcessNodeStatus, SortType, Table } from "@common/types/project";
 import { isDataOwnerEnabledTable } from "@common/utils/connection";
 import dayjs from "dayjs";
 import { FormFlowService } from "./form-flow.service";
@@ -41,6 +41,99 @@ const normalizeTableColumns = (table: FormDataTable) => {
     return table.columns;
   }
   return (table.columns || []).filter(column => column?.name !== SystemField.DATA_OWNER);
+};
+
+const SERIAL_NUMBER_WIDGET_TYPE = "widget.form.serialNumber";
+
+const getColumnSortStorageKey = (column: FormDataColumn) => (
+  column.isSystem ? column.name : column.uid
+);
+
+const tokenizeNaturalSortValue = (value: unknown) => (
+  String(value ?? "").match(/\d+|\D+/g) || []
+);
+
+const compareNaturalValues = (left: unknown, right: unknown) => {
+  const leftText = String(left ?? "");
+  const rightText = String(right ?? "");
+  if (leftText === rightText) return 0;
+  const leftParts = tokenizeNaturalSortValue(leftText);
+  const rightParts = tokenizeNaturalSortValue(rightText);
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index++) {
+    const leftPart = leftParts[index];
+    const rightPart = rightParts[index];
+    if (leftPart === undefined) return -1;
+    if (rightPart === undefined) return 1;
+    const leftIsNumber = /^\d+$/.test(leftPart);
+    const rightIsNumber = /^\d+$/.test(rightPart);
+    if (leftIsNumber && rightIsNumber) {
+      const leftNumber = leftPart.replace(/^0+(?=\d)/, "");
+      const rightNumber = rightPart.replace(/^0+(?=\d)/, "");
+      if (leftNumber.length !== rightNumber.length) {
+        return leftNumber.length - rightNumber.length;
+      }
+      if (leftNumber !== rightNumber) {
+        return leftNumber < rightNumber ? -1 : 1;
+      }
+      continue;
+    }
+    if (leftPart !== rightPart) {
+      return leftPart < rightPart ? -1 : 1;
+    }
+  }
+  return 0;
+};
+
+const isEmptySortValue = (value: unknown) => (
+  value === undefined || value === null || value === ""
+);
+
+const compareSortValues = (left: unknown, right: unknown, natural: boolean) => {
+  const leftEmpty = isEmptySortValue(left);
+  const rightEmpty = isEmptySortValue(right);
+  if (leftEmpty || rightEmpty) {
+    if (leftEmpty && rightEmpty) return 0;
+    return leftEmpty ? 1 : -1;
+  }
+  if (natural) {
+    return compareNaturalValues(left, right);
+  }
+  if (typeof left === "number" && typeof right === "number") {
+    return left - right;
+  }
+  const leftText = String(left);
+  const rightText = String(right);
+  if (leftText === rightText) return 0;
+  return leftText < rightText ? -1 : 1;
+};
+
+const sortRowsByOrderBy = (
+  rows: any[],
+  sortEntries: Array<[string, SortType]>,
+  naturalSortKeys: Set<string>,
+) => {
+  if (!sortEntries.length) {
+    return rows;
+  }
+  return [...rows].sort((left, right) => {
+    for (const [key, direction] of sortEntries) {
+      if (direction !== SortType.ASC && direction !== SortType.DESC) continue;
+      const leftValue = left?.[key];
+      const rightValue = right?.[key];
+      let compared = compareSortValues(leftValue, rightValue, naturalSortKeys.has(key));
+      if (compared === 0) continue;
+      if (
+        direction === SortType.DESC
+        && !isEmptySortValue(leftValue)
+        && !isEmptySortValue(rightValue)
+      ) {
+        compared = -compared;
+      }
+      return compared;
+    }
+    return 0;
+  });
 };
 
 const buildProjectedColumnKeys = (table: FormDataTable, fieldUIDs: string[] = []) => {
@@ -329,7 +422,31 @@ export class FormDataConnector implements IConnector<FormDataOptions, RawData, F
           }
           where = rewriteDataOwnerCompatibility(where);
           const db = await this.dbManager.getDB(options.projectId, table, scope);
-          const { count, docs: _data } = await db.findWithCount(where, findOptions);
+          const sortEntries = findOptions.sort && typeof findOptions.sort === "object"
+            ? Object.entries(findOptions.sort) as Array<[string, SortType]>
+            : [];
+          const naturalSortKeys = new Set(
+            table.columns
+              .filter(column => column.extra?.widgetType === SERIAL_NUMBER_WIDGET_TYPE)
+              .map(getColumnSortStorageKey),
+          );
+          const needsNaturalSort = sortEntries.some(([key]) => naturalSortKeys.has(key));
+          let count: number;
+          let _data: any[];
+          if (needsNaturalSort) {
+            const { limit, skip, ...allRowsOptions } = findOptions;
+            const result = await db.findWithCount(where, allRowsOptions);
+            const sortedDocs = sortRowsByOrderBy(result.docs || [], sortEntries, naturalSortKeys);
+            const start = Number(skip) || 0;
+            _data = limit !== undefined && limit !== null
+              ? sortedDocs.slice(start, start + Number(limit))
+              : sortedDocs.slice(start);
+            count = result.count;
+          } else {
+            const result = await db.findWithCount(where, findOptions);
+            count = result.count;
+            _data = result.docs;
+          }
           const { data, columns } = await this.generateDataTitle(table, _data);
           const format = readOptions.format;
           resolve({
