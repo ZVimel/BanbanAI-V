@@ -363,6 +363,136 @@ export class NocodeService implements OnApplicationBootstrap {
     };
   }
 
+  private async copyImportUploadSourceFile(
+    nocodeId: string,
+    field: Field,
+    sourcePath: string,
+    fileName = path.basename(sourcePath),
+  ): Promise<ImportResolvedUploadFile> {
+    const extension = path.extname(fileName).toLowerCase();
+    if (
+      field?.meta?.extra?.widgetType === "widget.form.image-uploader"
+      && !IMPORT_IMAGE_FILE_EXTENSIONS.has(extension)
+    ) {
+      throw this.buildImportUploadFieldError(field);
+    }
+    const targetStat = await stat(sourcePath);
+    if (!targetStat.isFile()) {
+      throw this.buildImportUploadFieldError(field);
+    }
+    const uploadDir = join(this.uploadsDir, nocodeId);
+    await mkdir(uploadDir, { recursive: true });
+    const uniqueFileName = `${path.basename(fileName, extension)}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${extension}`;
+    const uploadFilePath = join(uploadDir, uniqueFileName);
+    await copyFile(sourcePath, uploadFilePath);
+    return {
+      uid: unique(),
+      name: fileName,
+      status: "success",
+      size: targetStat.size,
+      url: `uploads/${nocodeId}/${uniqueFileName}`,
+    };
+  }
+
+  private resolveImportUploadValue(value: string) {
+    const rawValue = String(value || "").trim();
+    if (!rawValue) {
+      return null;
+    }
+    if (/^https?:\/\//i.test(rawValue)) {
+      try {
+        const url = new URL(rawValue);
+        const pathname = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+        if (pathname.startsWith("uploads/")) {
+          return {
+            uploadPath: pathname,
+          };
+        }
+        return {
+          externalUrl: rawValue,
+          name: path.basename(url.pathname) || "file",
+        };
+      } catch (_error) {
+        throw new Error("");
+      }
+    }
+    const normalizedPath = rawValue
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .split(/[?#]/)[0]
+      .trim();
+    if (normalizedPath.startsWith("uploads/")) {
+      return {
+        uploadPath: normalizedPath,
+      };
+    }
+    return {
+      relativePath: rawValue,
+    };
+  }
+
+  private async normalizeImportUploadStringValue(
+    nocodeId: string,
+    field: Field,
+    data: any,
+  ): Promise<ImportResolvedUploadFile[]> {
+    const items = this.normalizeImportUploadPaths(data);
+    if (!items.length) {
+      return [];
+    }
+    const result: ImportResolvedUploadFile[] = [];
+    for (const item of items) {
+      let resolved: {
+        uploadPath?: string;
+        externalUrl?: string;
+        name?: string;
+        relativePath?: string;
+      } | null = null;
+      try {
+        resolved = this.resolveImportUploadValue(item);
+      } catch (_error) {
+        throw this.buildImportUploadFieldError(field);
+      }
+      if (!resolved) {
+        continue;
+      }
+      if (resolved.externalUrl) {
+        const externalName = resolved.name || "file";
+        const extension = path.extname(externalName).toLowerCase();
+        if (
+          field?.meta?.extra?.widgetType === "widget.form.image-uploader"
+          && extension
+          && !IMPORT_IMAGE_FILE_EXTENSIONS.has(extension)
+        ) {
+          throw this.buildImportUploadFieldError(field);
+        }
+        result.push({
+          uid: unique(),
+          name: externalName,
+          status: "success",
+          size: 0,
+          url: resolved.externalUrl,
+        });
+        continue;
+      }
+      if (resolved.uploadPath) {
+        const sourcePath = this.resolveExportUploadFilePath(resolved.uploadPath);
+        if (!sourcePath || !existsSync(sourcePath)) {
+          throw this.buildImportUploadFieldError(field);
+        }
+        result.push(await this.copyImportUploadSourceFile(
+          nocodeId,
+          field,
+          sourcePath,
+          path.basename(resolved.uploadPath),
+        ));
+        continue;
+      }
+      throw this.buildImportUploadFieldError(field);
+    }
+    return result;
+  }
+
   private async materializeImportUploadFiles(
     nocodeId: string,
     field: Field,
@@ -374,7 +504,10 @@ export class NocodeService implements OnApplicationBootstrap {
     }
 
     if (!this.isZipImportSource(extraData)) {
-      return data == null || data === "" ? [] : data;
+      if (data == null || data === "") {
+        return [];
+      }
+      return await this.normalizeImportUploadStringValue(nocodeId, field, data);
     }
 
     const pathList = this.normalizeImportUploadPaths(data);
@@ -384,41 +517,25 @@ export class NocodeService implements OnApplicationBootstrap {
 
     const zipRoot = this.getImportSessionStageRoot(extraData.sessionId);
     const excelDir = path.dirname(path.resolve(String(extraData.fullPath)));
-    const uploadDir = join(this.uploadsDir, nocodeId);
-    await mkdir(uploadDir, { recursive: true });
-
     const result: ImportResolvedUploadFile[] = [];
     for (const itemPath of pathList) {
+      if (
+        /^(https?:)?\/\//i.test(itemPath)
+        || itemPath.replace(/\\/g, "/").replace(/^\/+/, "").startsWith("uploads/")
+      ) {
+        result.push(...await this.normalizeImportUploadStringValue(nocodeId, field, itemPath));
+        continue;
+      }
       const { targetPath } = this.resolveImportZipRelativePath(excelDir, zipRoot, itemPath, field);
       if (!existsSync(targetPath)) {
         throw this.buildImportUploadFieldError(field);
       }
-
-      const targetStat = await stat(targetPath);
-      if (!targetStat.isFile()) {
-        throw this.buildImportUploadFieldError(field);
-      }
-
-      const fileName = path.basename(targetPath);
-      const extension = path.extname(fileName).toLowerCase();
-      if (
-        field?.meta?.extra?.widgetType === "widget.form.image-uploader"
-        && !IMPORT_IMAGE_FILE_EXTENSIONS.has(extension)
-      ) {
-        throw this.buildImportUploadFieldError(field);
-      }
-
-      const uniqueFileName = `${path.basename(fileName, extension)}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${extension}`;
-      const uploadFilePath = join(uploadDir, uniqueFileName);
-      await copyFile(targetPath, uploadFilePath);
-
-      result.push({
-        uid: unique(),
-        name: fileName,
-        status: "success",
-        size: targetStat.size,
-        url: `uploads/${nocodeId}/${uniqueFileName}`,
-      });
+      result.push(await this.copyImportUploadSourceFile(
+        nocodeId,
+        field,
+        targetPath,
+        path.basename(targetPath),
+      ));
     }
 
     return result;

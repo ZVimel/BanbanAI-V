@@ -2482,7 +2482,7 @@ const SKIP_IMPORT_FIELD_TYPE = '不导入';
 
 function getCompatibleFieldTypes(type?: string) {
   const baseTypes = type ? [...(excelTypeMap[type] ?? [])] : [];
-  if (uploadSourceType.value === 'zip' && type === 'string') {
+  if (type === 'string') {
     return [...new Set([...baseTypes, ...uploadPathWidgetTypes])];
   }
   return baseTypes;
